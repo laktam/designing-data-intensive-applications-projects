@@ -8,6 +8,8 @@
 char * getWriteFileName();
 char* readElement(FILE* file);
 void writeElement(FILE* file, char* element);
+int getSStablesCount();
+char** get_sstable_names();
 
 // structure :
 // - data :|key size 4|key value|value size 4|value content|
@@ -18,10 +20,13 @@ void writeElement(FILE* file, char* element);
 // delete when necessary
 // keep one when there is duplicate
 // sstable 2 is the recent one
-void merge(int max_block_size, char* sstable_1, char* sstable_2, char* new_sstable_name) {
+void merge(int max_block_size, char* sstable_1, char* sstable_2) {
+    char output_file_name[20] = "";
+    strcat(output_file_name, sstable_1);
+    strcat(output_file_name, ".tmp");
     FILE* file_1 = fopen(sstable_1, "rb");
     FILE* file_2 = fopen(sstable_2, "rb");
-    FILE* output_file = fopen(new_sstable_name, "ab");
+    FILE* output_file = fopen(output_file_name, "ab");
     if(file_1 == NULL || file_2 == NULL || output_file == NULL) {
         exit(1);
     }
@@ -202,6 +207,18 @@ void merge(int max_block_size, char* sstable_1, char* sstable_2, char* new_sstab
     fclose(file_2);
     fclose(output_file);
     printf("end writing merged index\n");
+    
+    // // delete and rename files
+    // if ((remove(sstable_1) + remove(sstable_2)) != 0) {
+    //     perror("deletion error!");
+    //     exit(1);
+    // }
+    // if (rename(output_file_name, sstable_1) == 0) {
+    //     printf("rename succes!");
+    // }
+    // else {
+    //     exit(1);
+    // }
 }
 
 // each record is writen as (key size, key data, value size, value data)
@@ -315,6 +332,24 @@ void write_sstable(SkipList* skip_list) {
     fclose(file_p);
     printf("skip list write done\n");
     free(file_name);
+
+    // start merge operation asynchronously if threashold is met
+    // merge all of them two by two until there is only one left
+    int sstables_count = getSStablesCount();
+    char** sstable_names = get_sstable_names();
+    if(sstables_count >= 3) {
+        int i = 0;
+        while(sstables_count > 1) {
+            // first one is oldest, second is newest
+            if(strcmp(sstable_names[i], sstable_names[i + 1]) > 0) {
+                merge(skip_list->max_block_size, sstable_names[i + 1], sstable_names[i]);
+            }
+            else {
+                merge(skip_list->max_block_size, sstable_names[i], sstable_names[i + 1]);
+            }
+            i++;
+        }
+    } 
 }
 
 
@@ -404,6 +439,41 @@ char * getWriteFileName() {
     }
 
     return getFileNameForInt(sstable_count);
+}
+
+int getSStablesCount() {
+    DIR* dir = opendir(".");
+    if(dir == NULL) exit(1);
+    struct dirent* entry = NULL;
+    int sstable_count = 0;
+    while((entry = readdir(dir)) != NULL) {
+        if(strncmp("sstable-", entry->d_name, 8) == 0) {
+            sstable_count++;
+        }
+    }
+    closedir(dir);
+    return sstable_count;
+}
+
+char** get_sstable_names() {
+    int count = getSStablesCount();
+    char** sstabl_names = malloc(count * sizeof(char*));
+    if(sstabl_names == NULL) exit(1);
+
+    DIR* dir = opendir(".");
+    if(dir == NULL) exit(1);
+    struct dirent* entry = NULL;
+    int i = 0;
+    while((entry = readdir(dir)) != NULL && i < count) {
+        if(strncmp("sstable-", entry->d_name, 8) == 0) {
+            char* file_name = strdup(entry->d_name);
+            if(file_name == NULL) exit(1);
+            sstabl_names[i] = file_name;
+            i++;
+        }
+    }
+    closedir(dir);
+    return sstabl_names;
 }
 
 char* getFileNameForInt(int sstable_number) {
