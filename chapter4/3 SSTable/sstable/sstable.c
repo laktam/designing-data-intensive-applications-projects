@@ -71,7 +71,6 @@ void merge(int max_block_size, char* sstable_1, char* sstable_2) {
     long file_1_offset = 0;
     long file_2_offset = 0;
     while(1){   
-        printf("current key :%s\n", current_key);
         position = ftell(output_file);
         file_1_offset = ftell(file_1);
         file_2_offset = ftell(file_2);
@@ -89,13 +88,18 @@ void merge(int max_block_size, char* sstable_1, char* sstable_2) {
             value_2 = readElement(file_2);
         }
         // when key2 is before write it
-        // when they are equal also write (file 2 is the recent)
+        // when they are equal also write (file 2 is the recent), and skip key 1 entry
         if(key_1 != NULL && key_2 != NULL && strcmp(key_1, key_2) >= 0) {
             writeElement(output_file, key_2);
             writeElement(output_file, value_2);
             key_size = strlen(key_2);
             value_size = strlen(value_2);
             current_key = strdup(key_2);
+            
+            if (strcmp(key_1, key_2) == 0) {
+                key_1 = NULL; // will trigger an extra read to skip one element
+                count_1++;
+            }
             key_2 = NULL;
             count_2++;
         }
@@ -187,13 +191,9 @@ void merge(int max_block_size, char* sstable_1, char* sstable_2) {
 
     int offset_size = 4;
     for(int i = 0; i < index_size; i++) {
-        printf("writing index : %d\n", i);
         char* key = index_items[i]->key;
-        printf("key : %s\n", key);
         int key_size = strlen(key);
-        printf("key size : %d\n", key_size);
         long offset = index_items[i]->offset;
-        printf("offset : %d\n", offset);
         fwrite(&key_size, 4, 1, output_file);
         fwrite(key, key_size, 1, output_file);
         fwrite(&offset, offset_size, 1, output_file);
@@ -208,17 +208,17 @@ void merge(int max_block_size, char* sstable_1, char* sstable_2) {
     fclose(output_file);
     printf("end writing merged index\n");
     
-    // // delete and rename files
-    // if ((remove(sstable_1) + remove(sstable_2)) != 0) {
-    //     perror("deletion error!");
-    //     exit(1);
-    // }
-    // if (rename(output_file_name, sstable_1) == 0) {
-    //     printf("rename succes!");
-    // }
-    // else {
-    //     exit(1);
-    // }
+    // delete and rename files
+    if ((remove(sstable_1) + remove(sstable_2)) != 0) {
+        perror("deletion error!\n");
+        exit(1);
+    }
+    if (rename(output_file_name, sstable_1) == 0) {
+        printf("rename succes!\n");
+    }
+    else {
+        exit(1);
+    }
 }
 
 // each record is writen as (key size, key data, value size, value data)
@@ -337,17 +337,25 @@ void write_sstable(SkipList* skip_list) {
     // merge all of them two by two until there is only one left
     int sstables_count = getSStablesCount();
     char** sstable_names = get_sstable_names();
+    printf("sstables_count : %d\n", sstables_count);
     if(sstables_count >= 3) {
         int i = 0;
-        while(sstables_count > 1) {
+        while(sstables_count > 1 ) {
+            printf("i while merging : %d\n", i);
             // first one is oldest, second is newest
+            printf("sstable_names in while i  %s\n", sstable_names[i]);
+            printf("sstable_names in while i + 1  %s\n", sstable_names[i + 1]);
             if(strcmp(sstable_names[i], sstable_names[i + 1]) > 0) {
                 merge(skip_list->max_block_size, sstable_names[i + 1], sstable_names[i]);
+                // change the name of the deleted file in the list to the one it was merged with
+                sstable_names[i] = sstable_names[i + 1];
             }
             else {
                 merge(skip_list->max_block_size, sstable_names[i], sstable_names[i + 1]);
+                sstable_names[i + 1] = sstable_names[i];
             }
             i++;
+            sstables_count--;
         }
     } 
 }
@@ -469,6 +477,7 @@ char** get_sstable_names() {
             char* file_name = strdup(entry->d_name);
             if(file_name == NULL) exit(1);
             sstabl_names[i] = file_name;
+            printf("sstables : %s\n", file_name);
             i++;
         }
     }
@@ -503,6 +512,5 @@ char* readElement(FILE* file) {
 void writeElement(FILE* file, char* element) {
     int size = strlen(element);
     fwrite(&size, 4, 1, file);
-    printf("writing element :%s, at position : %d\n", element, ftell(file));
     fwrite(element, size, 1, file);
 }
