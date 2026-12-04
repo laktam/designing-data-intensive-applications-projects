@@ -50,4 +50,7 @@ Learning project inspired by Designing Data-Intensive Applications
     3. Read: Search the memtable first, then SSTables from newest to oldest.
     4. Compaction: Merge SSTables and remove overwritten or deleted values.
 
-    
+### Storage engine implementation vs database Data model
+LSM-Tree is a storage-engine implementation, not a database data model.
+- database data model: how the database logically represent (rows and columns) the data (high level view)
+- storage engine: how the database store (key value) and interact with data on disk (low level access)
